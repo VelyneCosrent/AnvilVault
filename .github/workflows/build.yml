@@ -1,0 +1,61 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cari & ekstrak ZIP sumber jika diunggah sebagai ZIP; jika file proyek
+      # sudah berada langsung di repo, deteksi foldernya juga.
+      - name: Ekstrak ZIP sumber (jika ada)
+        run: |
+          ls -la
+          if ls *.zip >/dev/null 2>&1; then
+            for z in *.zip; do echo "Ekstrak: $z"; unzip -qo "$z"; done
+          fi
+          if [ -d VideoVault ]; then
+            echo "PROJECT_DIR=VideoVault" >> "$GITHUB_ENV"
+          elif [ -f settings.gradle.kts ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            echo "Struktur proyek tidak ditemukan!" >&2; exit 1
+          fi
+          echo "Folder proyek: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build APK debug
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Validasi hasil build
+        run: |
+          cd "$PROJECT_DIR/app/build/outputs/apk/debug"
+          ls -la
+          test -s app-debug.apk || { echo "APK tidak ditemukan/kosong!" >&2; exit 1; }
+          echo "APK valid: $(du -h app-debug.apk | cut -f1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoVault-2.0.0-debug
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Ringkasan
+        run: |
+          echo "==============================================="
+          echo " Build selesai!"
+          echo " APK debug tersedia sebagai artifact:"
+          echo "   VideoVault-2.0.0-debug"
+          echo " Unduh dari halaman Actions run ini > Artifacts"
+          echo "==============================================="
