@@ -8,21 +8,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Cari & ekstrak ZIP sumber jika diunggah sebagai ZIP; jika file proyek
-      # sudah berada langsung di repo, deteksi foldernya juga.
-      - name: Ekstrak ZIP sumber (jika ada)
+      - name: Ekstrak ZIP dan deteksi folder proyek secara otomatis
         run: |
           ls -la
           if ls *.zip >/dev/null 2>&1; then
             for z in *.zip; do echo "Ekstrak: $z"; unzip -qo "$z"; done
           fi
-          if [ -d VideoVault ]; then
-            echo "PROJECT_DIR=VideoVault" >> "$GITHUB_ENV"
-          elif [ -f settings.gradle.kts ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-          else
-            echo "Struktur proyek tidak ditemukan!" >&2; exit 1
+          echo "--- Isi setelah ekstrak ---"
+          ls -la
+
+          # Cari settings.gradle / settings.gradle.kts (root project Gradle),
+          # baik di root maupun di dalam folder hasil ekstraksi ZIP
+          FOUND=$(find . -path ./.git -prune -o -name "settings.gradle*" -print | head -n 1)
+          if [ -z "$FOUND" ]; then
+            echo "settings.gradle tidak ditemukan! Struktur:" >&2
+            find . -path ./.git -prune -o -type f -print | head -30 >&2
+            exit 1
           fi
+
+          PROJECT_DIR=$(dirname "$FOUND")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Folder proyek: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
@@ -35,8 +40,17 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Beri izin eksekusi gradlew (jika ada)
+        run: chmod +x gradlew || true
+        working-directory: ${{ env.PROJECT_DIR }}
+
       - name: Build APK debug
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
         working-directory: ${{ env.PROJECT_DIR }}
 
       - name: Validasi hasil build
